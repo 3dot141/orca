@@ -32,6 +32,8 @@ type GlmQuotaLimit = {
 
 type GlmQuotaResponse = {
   success?: unknown
+  code?: unknown
+  msg?: unknown
   data?: { limits?: unknown; level?: unknown }
 }
 
@@ -137,7 +139,23 @@ export async function fetchGlmRateLimits(config: {
       return errorResult('error', `GLM usage request failed (HTTP ${res.status})`)
     }
     const data: unknown = await res.json()
-    return mapResponse(typeof data === 'object' && data !== null ? data : {})
+    const payload: GlmQuotaResponse =
+      typeof data === 'object' && data !== null ? (data as GlmQuotaResponse) : {}
+    // Why: both platforms answer a bad key with HTTP 200 and a business-layer
+    // {code: 401, success: false} body — without this check the missing
+    // `data.limits` array degrades into a misleading "no quota windows" error.
+    if (payload.success === false) {
+      const code = typeof payload.code === 'number' ? payload.code : Number(payload.code)
+      if (code === 401 || code === 403) {
+        return errorResult(
+          'error',
+          'GLM API key was rejected — replace the key in Settings.'
+        )
+      }
+      const msg = typeof payload.msg === 'string' ? payload.msg : 'GLM usage request failed'
+      return errorResult('error', msg)
+    }
+    return mapResponse(payload)
   } catch (err) {
     return errorResult('error', err instanceof Error ? err.message : 'GLM usage request failed')
   }

@@ -157,6 +157,25 @@ describe('fetchGlmRateLimits', () => {
     expect(result.status).toBe('error')
   })
 
+  it('surfaces business-layer auth failures that arrive with HTTP 200', async () => {
+    // Why: both platforms reject a bad key as 200 + {code: 401, success: false}.
+    netFetchMock.mockResolvedValue(
+      jsonResponse({ code: 401, msg: '令牌已过期或验证不正确', success: false })
+    )
+    const result = await fetchGlmRateLimits({ platform: 'zhipu', apiKey: 'tok-bad' })
+
+    expect(result.status).toBe('error')
+    expect(result.error).toContain('replace the key')
+  })
+
+  it('surfaces business-layer error messages', async () => {
+    netFetchMock.mockResolvedValue(jsonResponse({ code: 1001, msg: 'plan expired', success: false }))
+    const result = await fetchGlmRateLimits({ platform: 'zai', apiKey: 'tok-abc' })
+
+    expect(result.status).toBe('error')
+    expect(result.error).toContain('plan expired')
+  })
+
   it('handles missing optional fields gracefully', async () => {
     netFetchMock.mockResolvedValue(
       jsonResponse({
