@@ -1,5 +1,11 @@
 import { net } from 'electron'
-import type { ProviderRateLimits, RateLimitWindow } from '../../shared/rate-limit-types'
+import type { GlmCodingPlanAccount } from '../../shared/global-settings-types'
+import type {
+  GlmAccountsUsage,
+  GlmAccountUsage,
+  ProviderRateLimits,
+  RateLimitWindow
+} from '../../shared/rate-limit-types'
 
 const API_TIMEOUT_MS = 10_000
 
@@ -134,5 +140,58 @@ export async function fetchGlmRateLimits(config: {
     return mapResponse(typeof data === 'object' && data !== null ? data : {})
   } catch (err) {
     return errorResult('error', err instanceof Error ? err.message : 'GLM usage request failed')
+  }
+}
+
+// Why: one fetcher call per account keeps each request a plain single-key GET;
+// the multi-account shape only exists at the service seam so the status bar can
+// show a row per key while the inline segment shows the tightest window.
+export async function fetchAllGlmAccountUsage(
+  accounts: GlmCodingPlanAccount[],
+  signal?: AbortSignal
+): Promise<GlmAccountsUsage> {
+  const usable = accounts.filter((account) => account.apiKey.length > 0)
+  const rows: GlmAccountUsage[] = await Promise.all(
+    usable.map(async (account) => ({
+      id: account.id,
+      label: account.label,
+      limits: await fetchGlmRateLimits({
+        platform: account.platform,
+        apiKey: account.apiKey,
+        signal
+      })
+    }))
+  )
+  return { accounts: rows, rollup: rollupGlmAccountUsage(rows) }
+}
+
+function rollupGlmAccountUsage(rows: GlmAccountUsage[]): ProviderRateLimits | null {
+  const withData = rows.filter((row) => row.limits.session || row.limits.weekly)
+  if (withData.length === 0) {
+    // Why: keep a configured-but-failing rollup visible so the inline segment
+    // surfaces the first account's error instead of hiding the provider.
+    const failing = rows.find((row) => row.limits.status === 'error')
+    return failing ? failing.limits : null
+  }
+  // Why: the inline segment is a danger signal — take the most consumed window
+  // across accounts, not an average that would mask a nearly-exhausted key.
+  const tightest = (
+    pick: (row: GlmAccountUsage) => RateLimitWindow | null
+  ): RateLimitWindow | null =>
+    withData
+      .map(pick)
+      .filter((window): window is RateLimitWindow => window !== null)
+      .sort((a, b) => b.usedPercent - a.usedPercent)[0] ?? null
+  const session = tightest((row) => row.limits.session)
+  const weekly = tightest((row) => row.limits.weekly)
+  const planType = withData.map((row) => row.limits.planType).find((level) => level != null) ?? null
+  return {
+    provider: 'glm',
+    session,
+    weekly,
+    ...(planType !== null ? { planType } : {}),
+    updatedAt: withData.reduce((max, row) => Math.max(max, row.limits.updatedAt), 0),
+    error: null,
+    status: 'ok'
   }
 }

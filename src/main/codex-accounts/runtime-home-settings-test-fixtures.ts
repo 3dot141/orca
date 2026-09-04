@@ -114,7 +114,7 @@ export function createSettings(overrides: TestSettingsOverrides = {}): GlobalSet
     minimaxGroupId: '',
     minimaxUsageModels: 'general',
     geminiCliOAuthEnabled: false,
-    glmCodingPlanUsage: null,
+    glmCodingPlanAccounts: [],
     agentCmdOverrides: {},
     keepComputerAwakeWhileAgentsRun: false,
     confirmClosePinnedTab: true,

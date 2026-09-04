@@ -36,6 +36,7 @@ export type RuntimeClientSettings = Pick<
   | 'compactWorktreeCards'
   | 'minimaxGroupId'
   | 'minimaxUsageModels'
+  | 'glmCodingPlanAccounts'
   | 'prBotAuthorOverrides'
   | 'artifactSharingEnabled'
   | 'worktreeVisibilityDefaults'
@@ -66,6 +67,7 @@ export type RuntimeClientSettingsUpdate = Pick<
   | 'compactWorktreeCards'
   | 'minimaxGroupId'
   | 'minimaxUsageModels'
+  | 'glmCodingPlanAccounts'
   | 'prBotAuthorOverrides'
   | 'worktreeVisibilityDefaults'
 >
@@ -102,6 +104,7 @@ export class RuntimeClientSettingsController {
       compactWorktreeCards: settings.compactWorktreeCards === true,
       minimaxGroupId: settings.minimaxGroupId ?? '',
       minimaxUsageModels: settings.minimaxUsageModels ?? 'general',
+      glmCodingPlanAccounts: settings.glmCodingPlanAccounts ?? [],
       prBotAuthorOverrides: settings.prBotAuthorOverrides ?? [],
       artifactSharingEnabled: isArtifactSharingEnabled(settings),
       worktreeVisibilityDefaults: settings.worktreeVisibilityDefaults ?? { external: 'hide' },

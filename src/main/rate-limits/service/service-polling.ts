@@ -77,6 +77,7 @@ export abstract class RateLimitServicePolling extends RateLimitServiceFetchQueue
       'opencode-go': this.state.opencodeGo,
       kimi: this.state.kimi,
       minimax: this.state.minimax,
+      glm: this.state.glm,
       grok: this.state.grok,
       antigravity: this.state.antigravity
     }

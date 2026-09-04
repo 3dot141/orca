@@ -121,6 +121,19 @@ export type GlmUsagePlanConfig = {
   apiKey: string
 }
 
+/** One GLM account's polled usage row for the status bar. */
+export type GlmAccountUsage = {
+  id: string
+  label: string
+  limits: ProviderRateLimits
+}
+
+/** All GLM accounts plus the tightest-window rollup shown in the inline segment. */
+export type GlmAccountsUsage = {
+  accounts: GlmAccountUsage[]
+  rollup: ProviderRateLimits | null
+}
+
 export type RateLimitState = {
   claude: ProviderRateLimits | null
   codex: ProviderRateLimits | null
@@ -131,6 +144,12 @@ export type RateLimitState = {
   minimax: ProviderRateLimits | null
   grok: ProviderRateLimits | null
   glm: ProviderRateLimits | null
+  /** Per-account GLM Coding Plan usage; `glm` above is the tightest-window rollup. */
+  glmAccounts: {
+    id: string
+    label: string
+    limits: ProviderRateLimits
+  }[]
   /**
    * True when a MiniMax session cookie is persisted on disk. The cookie lives
    * outside GlobalSettings, so this flag is the durable signal that the

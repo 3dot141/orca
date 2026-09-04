@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProviderRateLimits } from '../../shared/rate-limit-types'
+import type { GlmCodingPlanAccount } from '../../shared/global-settings-types'
 import { RateLimitService } from './service'
 import { fetchClaudeRateLimits } from './claude-fetcher'
 import { fetchCodexRateLimits } from './codex-fetcher'
-import { fetchGlmRateLimits } from './glm-fetcher'
+import { fetchAllGlmAccountUsage } from './glm-fetcher'
 import {
   deferred,
   flushMicrotasks,
@@ -38,7 +39,8 @@ vi.mock('./minimax-fetcher', () => ({
 }))
 
 vi.mock('./glm-fetcher', () => ({
-  fetchGlmRateLimits: vi.fn()
+  fetchGlmRateLimits: vi.fn(),
+  fetchAllGlmAccountUsage: vi.fn()
 }))
 
 vi.mock('./grok-fetcher', () => ({
@@ -53,6 +55,18 @@ vi.mock('../minimax/minimax-cookie-store', () => ({
   hasMiniMaxSessionCookie: vi.fn(() => false)
 }))
 
+const account = (id: string, apiKey: string, label = id): GlmCodingPlanAccount => ({
+  id,
+  label,
+  platform: 'zai',
+  apiKey
+})
+
+const accountsUsage = (
+  rows: { id: string; label: string; limits: ProviderRateLimits }[],
+  rollup: ProviderRateLimits | null
+) => ({ accounts: rows, rollup })
+
 describe('RateLimitService GLM usage', () => {
   beforeEach(() => {
     resetRateLimitProviderMocks()
@@ -60,38 +74,48 @@ describe('RateLimitService GLM usage', () => {
     vi.mocked(fetchCodexRateLimits).mockResolvedValue(okProvider('codex', 20))
   })
 
-  it('fetches GLM alongside other providers when configured', async () => {
+  it('fetches every configured GLM account alongside other providers', async () => {
     const service = new RateLimitService()
-    service.setGlmConfigResolver(() => ({ platform: 'zai', apiKey: 'tok-abc' }))
-    vi.mocked(fetchGlmRateLimits).mockResolvedValueOnce(okProvider('glm', 33))
+    service.setGlmConfigResolver(() => [account('a1', 'tok-abc', 'Work'), account('a2', 'tok-def', 'Personal')])
+    vi.mocked(fetchAllGlmAccountUsage).mockResolvedValueOnce(
+      accountsUsage(
+        [
+          { id: 'a1', label: 'Work', limits: okProvider('glm', 33) },
+          { id: 'a2', label: 'Personal', limits: okProvider('glm', 80) }
+        ],
+        okProvider('glm', 80)
+      )
+    )
 
     await service.refresh()
 
-    expect(fetchGlmRateLimits).toHaveBeenCalledWith({
-      platform: 'zai',
-      apiKey: 'tok-abc',
-      signal: expect.any(AbortSignal)
-    })
+    expect(fetchAllGlmAccountUsage).toHaveBeenCalledWith(
+      [account('a1', 'tok-abc', 'Work'), account('a2', 'tok-def', 'Personal')],
+      expect.any(AbortSignal)
+    )
     const state = service.getState()
     expect(state.glm?.status).toBe('ok')
-    expect(state.glm?.session?.usedPercent).toBe(33)
+    expect(state.glm?.session?.usedPercent).toBe(80)
+    expect(state.glmAccounts.map((row) => row.id)).toEqual(['a1', 'a2'])
+    expect(state.glmAccounts[1]?.limits.session?.usedPercent).toBe(80)
   })
 
-  it('reports unavailable without fetching when no API key is set', async () => {
+  it('reports unavailable without fetching when no account is configured', async () => {
     const service = new RateLimitService()
-    service.setGlmConfigResolver(() => null)
+    service.setGlmConfigResolver(() => [])
 
     await service.refresh()
 
-    expect(fetchGlmRateLimits).not.toHaveBeenCalled()
+    expect(fetchAllGlmAccountUsage).not.toHaveBeenCalled()
     const state = service.getState()
     expect(state.glm?.status).toBe('unavailable')
+    expect(state.glmAccounts).toEqual([])
   })
 
   it('isolates GLM failures from other providers', async () => {
     const service = new RateLimitService()
-    service.setGlmConfigResolver(() => ({ platform: 'zhipu', apiKey: 'tok-abc' }))
-    vi.mocked(fetchGlmRateLimits).mockRejectedValueOnce(new Error('glm down'))
+    service.setGlmConfigResolver(() => [account('a1', 'tok-abc')])
+    vi.mocked(fetchAllGlmAccountUsage).mockRejectedValueOnce(new Error('glm down'))
 
     await service.refresh()
 
@@ -104,10 +128,10 @@ describe('RateLimitService GLM usage', () => {
   it('discards the previous GLM snapshot when its config hash changes', async () => {
     const service = new RateLimitService()
     let apiKey = 'tok-one'
-    service.setGlmConfigResolver(() => ({ platform: 'zai', apiKey }))
-    vi.mocked(fetchGlmRateLimits)
-      .mockResolvedValueOnce(okProvider('glm', 40))
-      .mockResolvedValueOnce(okProvider('glm', 10))
+    service.setGlmConfigResolver(() => [account('a1', apiKey)])
+    vi.mocked(fetchAllGlmAccountUsage)
+      .mockResolvedValueOnce(accountsUsage([{ id: 'a1', label: 'a1', limits: okProvider('glm', 40) }], okProvider('glm', 40)))
+      .mockResolvedValueOnce(accountsUsage([{ id: 'a1', label: 'a1', limits: okProvider('glm', 10) }], okProvider('glm', 10)))
 
     await service.refresh()
     expect(service.getState().glm?.session?.usedPercent).toBe(40)
@@ -115,35 +139,32 @@ describe('RateLimitService GLM usage', () => {
     apiKey = 'tok-two'
     await service.refresh()
 
-    expect(fetchGlmRateLimits).toHaveBeenCalledTimes(2)
+    expect(fetchAllGlmAccountUsage).toHaveBeenCalledTimes(2)
     expect(service.getState().glm?.session?.usedPercent).toBe(10)
   })
 
   it('does not apply an in-flight GLM result fetched with a superseded config', async () => {
     const service = new RateLimitService()
     let apiKey = 'tok-one'
-    service.setGlmConfigResolver(() => ({ platform: 'zai', apiKey }))
-    const firstCycle = deferred<ProviderRateLimits>()
-    const secondCycle = deferred<ProviderRateLimits>()
-    vi.mocked(fetchGlmRateLimits)
-      .mockImplementationOnce(() => firstCycle.promise)
-      .mockImplementationOnce(() => secondCycle.promise)
+    service.setGlmConfigResolver(() => [account('a1', apiKey)])
+    const firstCycle = deferred<{ accounts: { id: string; label: string; limits: ProviderRateLimits }[]; rollup: ProviderRateLimits | null }>()
+    vi.mocked(fetchAllGlmAccountUsage).mockImplementationOnce(() => firstCycle.promise)
 
     const first = service.refresh()
     await flushMicrotasks()
 
+    // Edit settings while the fetch is in flight; no second refresh yet.
     apiKey = 'tok-two'
-    const second = service.refresh()
-    await flushMicrotasks()
 
-    firstCycle.resolve(okProvider('glm', 50))
-    await flushMicrotasks()
+    firstCycle.resolve(accountsUsage([{ id: 'a1', label: 'a1', limits: okProvider('glm', 50) }], okProvider('glm', 50)))
+    await first
 
     expect(service.getState().glm?.session?.usedPercent).not.toBe(50)
 
-    secondCycle.resolve(okProvider('glm', 10))
-    await first
-    await second
+    vi.mocked(fetchAllGlmAccountUsage).mockResolvedValueOnce(
+      accountsUsage([{ id: 'a1', label: 'a1', limits: okProvider('glm', 10) }], okProvider('glm', 10))
+    )
+    await service.refresh()
 
     expect(service.getState().glm?.session?.usedPercent).toBe(10)
   })

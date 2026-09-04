@@ -99,7 +99,7 @@ export function useStatusBarController(floatingTerminalOpen: boolean) {
     return null
   }
 
-  const { claude, codex, gemini, opencodeGo, kimi, antigravity, minimax, grok } = rateLimits
+  const { claude, codex, gemini, opencodeGo, kimi, antigravity, minimax, glm, grok } = rateLimits
 
   // Why: a bar is earned by a live snapshot or durable Settings setup; detection-gating hides per-CLI bars when the agent isn't on PATH.
   // Why: Antigravity has no persisted credential, so a checked status item + detected CLI is the durable "show its slot" signal.
@@ -120,6 +120,7 @@ export function useStatusBarController(floatingTerminalOpen: boolean) {
   const visibleKimi = getVisibleUsageProvider('kimi', kimi, usageSettings)
   const visibleAntigravity = getVisibleUsageProvider('antigravity', antigravity, usageSettings)
   const visibleMiniMax = getVisibleUsageProvider('minimax', minimax, usageSettings)
+  const visibleGlm = getVisibleUsageProvider('glm', glm, usageSettings)
   const visibleGrok = getVisibleUsageProvider('grok', grok, usageSettings)
   const showClaude =
     visibleClaude !== null &&
@@ -143,6 +144,8 @@ export function useStatusBarController(floatingTerminalOpen: boolean) {
     isStatusBarItemAvailable('antigravity', detectedAgentIds)
   // Why: MiniMax is cookie-auth, not a CLI on PATH, so detection-gating doesn't apply.
   const showMiniMax = visibleMiniMax !== null && statusBarItems.includes('minimax')
+  // Why: GLM is API-key-auth, not a CLI on PATH, so detection-gating doesn't apply.
+  const showGlm = visibleGlm !== null && statusBarItems.includes('glm')
   const showGrok =
     visibleGrok !== null &&
     statusBarItems.includes('grok') &&
@@ -164,11 +167,12 @@ export function useStatusBarController(floatingTerminalOpen: boolean) {
     showKimi ||
     showAntigravity ||
     showMiniMax ||
+    showGlm ||
     showGrok
   const anyVisible = hasVisibleUsageMeters || showResourceUsage
   // Why: include Settings so durable managed accounts count — a configured user isn't shown the empty state while snapshots hydrate.
   const isEmptyUsageState = isUsageEmptyState(
-    { claude, codex, gemini, opencodeGo, kimi, antigravity, minimax, grok },
+    { claude, codex, gemini, opencodeGo, kimi, antigravity, minimax, glm, grok },
     usageSettings
   )
   // Why: one-time nudge — once dismissed, stays hidden even if providers reconnect later.
@@ -181,6 +185,7 @@ export function useStatusBarController(floatingTerminalOpen: boolean) {
     kimi?.status === 'fetching' ||
     antigravity?.status === 'fetching' ||
     minimax?.status === 'fetching' ||
+    glm?.status === 'fetching' ||
     grok?.status === 'fetching'
 
   const compact = containerWidth < 900
@@ -200,6 +205,7 @@ export function useStatusBarController(floatingTerminalOpen: boolean) {
     showOpencodeGo ? visibleOpencodeGo : null,
     showKimi ? visibleKimi : null,
     showMiniMax ? visibleMiniMax : null,
+    showGlm ? visibleGlm : null,
     showGrok ? visibleGrok : null
   ].filter((p): p is ProviderRateLimits => p !== null)
 
@@ -236,6 +242,7 @@ export function useStatusBarController(floatingTerminalOpen: boolean) {
     compact,
     containerRefCallback,
     detectedAgentIds,
+    glmAccounts: rateLimits.glmAccounts,
     floatingTerminalActionLabel,
     floatingTerminalShortcut,
     handleManageAccounts,

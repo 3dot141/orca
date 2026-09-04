@@ -80,6 +80,9 @@ function getProviderLetter(provider: ProviderRateLimits['provider']): string {
       return 'A'
     case 'minimax':
       return 'M'
+    case 'glm':
+      // Why: Z is Z.ai's brand mark; G is already taken by Gemini.
+      return 'Z'
     case 'grok':
       return 'R'
     case 'codex':

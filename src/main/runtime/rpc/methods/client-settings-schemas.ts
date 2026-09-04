@@ -72,6 +72,16 @@ export const SettingsUpdate = z
     compactWorktreeCards: z.boolean().optional(),
     minimaxGroupId: z.string().optional(),
     minimaxUsageModels: z.string().optional(),
+    glmCodingPlanAccounts: z
+      .array(
+        z.object({
+          id: z.string(),
+          label: z.string(),
+          platform: z.enum(['zai', 'zhipu']),
+          apiKey: z.string()
+        })
+      )
+      .optional(),
     githubProjects: GitHubProjectSettings.optional(),
     prBotAuthorOverrides: z
       .unknown()

@@ -1,4 +1,8 @@
-import type { ProviderRateLimits } from '../../../shared/rate-limit-types'
+import type { GlmCodingPlanAccount } from '../../../shared/global-settings-types'
+import type {
+  GlmAccountUsage,
+  ProviderRateLimits
+} from '../../../shared/rate-limit-types'
 import type { ClaudeRuntimeAuthPreparation } from '../../claude-accounts/runtime-auth-service'
 import type { ClaudeAccountSelectionTarget } from '../../claude-accounts/runtime-selection'
 import type { KimiHomeResolution } from '../../kimi/kimi-runtime-home'
@@ -50,6 +54,15 @@ export type MiniMaxRateLimitConfig = {
   sessionCookie: string
   groupId: string
   models: string
+}
+
+// Why: the resolver returns the settings array as-is; per-account fetching and
+// the tightest-window rollup live in glm-fetcher's fetchAllGlmAccountUsage.
+export type GlmRateLimitConfig = GlmCodingPlanAccount[]
+
+export type GlmResolvedConfig = {
+  config: GlmRateLimitConfig
+  error: string | null
 }
 
 export type MiniMaxResolvedConfig = {
@@ -105,6 +118,8 @@ export type InternalRateLimitState = {
   antigravity: ProviderRateLimits | null
   minimax: ProviderRateLimits | null
   grok: ProviderRateLimits | null
+  glm: ProviderRateLimits | null
+  glmAccounts: GlmAccountUsage[]
 }
 
 export function normalizePollingInterval(ms: number): number {

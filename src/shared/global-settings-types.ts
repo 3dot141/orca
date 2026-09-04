@@ -42,6 +42,18 @@ import type {
   WorktreeVisibilitySourcePreferences
 } from './repo-types'
 
+/** One GLM Coding Plan (Z.AI / Zhipu) account whose usage Orca polls. */
+export type GlmCodingPlanAccount = {
+  /** Stable client-generated id (crypto.randomUUID) so rows keep identity across edits. */
+  id: string
+  /** User-chosen display label shown next to each account's usage row. */
+  label: string
+  /** Which console the key belongs to; picks the quota API host. */
+  platform: 'zai' | 'zhipu'
+  /** Long-lived coding-plan API key from the Z.AI / Zhipu console. */
+  apiKey: string
+}
+
 export type WorktreeVisibilityDefaults = {
   /** Default for worktrees outside a recognized source. */
   external?: ExternalWorktreeVisibility
@@ -362,8 +374,8 @@ export type GlobalSettings = {
   minimaxUsageModels: string
   /** Extract OAuth credentials from the local Gemini CLI for rate-limit fetching. Off by default (explicit opt-in). */
   geminiCliOAuthEnabled: boolean
-  /** GLM Coding Plan usage configuration (Z.AI / Zhipu). */
-  glmCodingPlanUsage: { platform: 'zai' | 'zhipu'; apiKey: string } | null
+  /** GLM Coding Plan accounts (Z.AI / Zhipu) whose usage Orca polls in the status bar. */
+  glmCodingPlanAccounts: GlmCodingPlanAccount[]
   /** Per-agent CLI command overrides. A missing key means use the catalog default binary name. */
   agentCmdOverrides: Partial<Record<TuiAgent, string>>
   /** Custom CODEX_HOME for Codex session-history discovery (defaults to ~/.codex).

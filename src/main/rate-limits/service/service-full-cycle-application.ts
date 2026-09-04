@@ -1,6 +1,7 @@
 import { RateLimitServiceFullCyclePreparation } from './service-full-cycle-preparation'
 import { deriveAntigravityRateLimits } from '../antigravity-usage-mirror'
 import type { ProviderRateLimits } from './service-types'
+import type { GlmAccountsUsage } from '../../../shared/rate-limit-types'
 
 export abstract class RateLimitServiceFullCycleApplication extends RateLimitServiceFullCyclePreparation {
   protected async runFetchAllCycle(
@@ -25,6 +26,8 @@ export abstract class RateLimitServiceFullCycleApplication extends RateLimitServ
       opencodeGeneration,
       miniMaxConfigChanged,
       miniMaxGeneration,
+      glmConfigChanged,
+      glmGeneration,
       claudeFetchGated,
       results: [
         claudeResult,
@@ -32,7 +35,8 @@ export abstract class RateLimitServiceFullCycleApplication extends RateLimitServ
         geminiResult,
         opencodeGoResult,
         kimiResult,
-        miniMaxResult
+        miniMaxResult,
+        glmResult
       ],
       grokResultPromise
     } = prepared
@@ -125,6 +129,21 @@ export abstract class RateLimitServiceFullCycleApplication extends RateLimitServ
             status: 'error'
           } satisfies ProviderRateLimits)
 
+    const glmUsage: GlmAccountsUsage =
+      glmResult.status === 'fulfilled'
+        ? glmResult.value
+        : {
+            accounts: [],
+            rollup: {
+              provider: 'glm',
+              session: null,
+              weekly: null,
+              updatedAt: Date.now(),
+              error: glmResult.reason instanceof Error ? glmResult.reason.message : 'Unknown error',
+              status: 'error'
+            }
+          }
+
     const latestCodexHome = this.resolveCodexHome(codexTarget)
     const latestClaudeAuthPreparation = await this.claudeAuthPreparationResolver?.(claudeTarget)
     if (signal.aborted) {
@@ -148,6 +167,11 @@ export abstract class RateLimitServiceFullCycleApplication extends RateLimitServ
       this.isSameClaudeTarget(claudeTarget, this.claudeFetchTarget)
     const shouldApplyOpencode = opencodeGeneration === this.opencodeFetchGeneration
     const shouldApplyMiniMax = miniMaxGeneration === this.minimaxFetchGeneration
+    // Why: re-resolve at completion — the fetch may have started against an older
+    // settings array (edited mid-cycle); a superseded config's result is dropped.
+    const shouldApplyGlm =
+      glmGeneration === this.glmFetchGeneration &&
+      this.resolveGlmConfigForComparison() === this.lastGlmConfigHash
 
     if (shouldApplyClaude) {
       this.trackActiveFailureStreak('claude', claude)
@@ -163,6 +187,9 @@ export abstract class RateLimitServiceFullCycleApplication extends RateLimitServ
     this.trackActiveFailureStreak('kimi', kimi)
     if (shouldApplyMiniMax) {
       this.trackActiveFailureStreak('minimax', miniMax)
+    }
+    if (shouldApplyGlm && glmUsage.rollup) {
+      this.trackActiveFailureStreak('glm', glmUsage.rollup)
     }
 
     // Why: apply a Codex result only when provenance and generation still match, else a raced in-flight fetch overwrites the new account.
@@ -188,7 +215,19 @@ export abstract class RateLimitServiceFullCycleApplication extends RateLimitServ
         ? miniMaxConfigChanged
           ? miniMax
           : this.applyStalePolicy(miniMax, previousState.minimax)
-        : this.state.minimax
+        : this.state.minimax,
+      glm: shouldApplyGlm
+        ? glmConfigChanged
+          ? glmUsage.rollup
+          : glmUsage.rollup && this.applyStalePolicy(glmUsage.rollup, previousState.glm)
+        : this.state.glm,
+      glmAccounts: shouldApplyGlm
+        ? glmConfigChanged
+          ? glmUsage.accounts
+          : glmUsage.accounts.length > 0
+            ? glmUsage.accounts
+            : previousState.glmAccounts
+        : this.state.glmAccounts
     })
 
     const grokResult = await grokResultPromise

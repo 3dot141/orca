@@ -6,7 +6,7 @@ vi.mock('electron', () => ({
   net: { fetch: netFetchMock }
 }))
 
-import { fetchGlmRateLimits } from './glm-fetcher'
+import { fetchAllGlmAccountUsage, fetchGlmRateLimits } from './glm-fetcher'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return {
@@ -169,5 +169,58 @@ describe('fetchGlmRateLimits', () => {
     expect(result.status).toBe('ok')
     expect(result.session?.usedPercent).toBe(10)
     expect(result.session?.resetsAt).toBeNull()
+  })
+})
+
+describe('fetchAllGlmAccountUsage', () => {
+  const account = (id: string, apiKey: string): { id: string; label: string; platform: 'zai' | 'zhipu'; apiKey: string } => ({
+    id,
+    label: id,
+    platform: 'zai',
+    apiKey
+  })
+
+  afterEach(() => {
+    netFetchMock.mockReset()
+  })
+
+  it('returns one row per account and the tightest rollup', async () => {
+    // First account nearly exhausted, second one healthy.
+    netFetchMock
+      .mockResolvedValueOnce(
+        jsonResponse({
+          success: true,
+          data: { limits: [{ type: 'CREDIT_LIMIT', unit: 3, percentage: 90 }] }
+        })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          success: true,
+          data: { limits: [{ type: 'CREDIT_LIMIT', unit: 3, percentage: 20 }] }
+        })
+      )
+
+    const usage = await fetchAllGlmAccountUsage([account('a1', 'tok-1'), account('a2', 'tok-2')])
+
+    expect(usage.accounts.map((row) => row.id)).toEqual(['a1', 'a2'])
+    expect(usage.accounts[0]?.limits.session?.usedPercent).toBe(90)
+    expect(usage.accounts[1]?.limits.session?.usedPercent).toBe(20)
+    expect(usage.rollup?.session?.usedPercent).toBe(90)
+    expect(usage.rollup?.status).toBe('ok')
+  })
+
+  it('skips accounts without a key', async () => {
+    const usage = await fetchAllGlmAccountUsage([account('a1', ''), account('a2', 'tok-2')])
+
+    expect(usage.accounts.map((row) => row.id)).toEqual(['a2'])
+  })
+
+  it('keeps a configured-but-failing account visible in the rollup', async () => {
+    netFetchMock.mockResolvedValue(jsonResponse({}, 500))
+
+    const usage = await fetchAllGlmAccountUsage([account('a1', 'tok-1')])
+
+    expect(usage.rollup?.status).toBe('error')
+    expect(usage.rollup?.error).toContain('500')
   })
 })

@@ -74,7 +74,7 @@ function usageSettings(overrides: Partial<UsageProviderSettings> = {}): UsagePro
     antigravityUsageConfigured: false,
     minimaxCookieConfigured: false,
     grokAuthConfigured: false,
-    glmCodingPlanUsage: null,
+    glmCodingPlanAccounts: [],
     ...overrides
   }
 }

@@ -5,6 +5,7 @@ import {
   isSystemDefaultClaudeAuth,
   type ClaudeRuntimeAuthPreparation,
   type CodexAccountSelectionTarget,
+  type GlmResolvedConfig,
   type MiniMaxResolvedConfig,
   type NormalizedCodexAccountSelectionTarget,
   type NormalizedClaudeAccountSelectionTarget,
@@ -167,5 +168,31 @@ export abstract class RateLimitServiceFetchTargets extends RateLimitServiceResul
         error: toErrorMessage(error)
       }
     }
+  }
+
+  protected resolveGlmConfig(): GlmResolvedConfig {
+    try {
+      return {
+        config: this.glmConfigResolver?.() ?? [],
+        error: null
+      }
+    } catch (error) {
+      // Why: one unreadable settings read must not abort every provider's refresh; surface it as GLM-only state instead.
+      return {
+        config: [],
+        error: toErrorMessage(error)
+      }
+    }
+  }
+
+  // Why: one hash shape shared by the preparation snapshot and the
+  // application-time re-check, so a mid-cycle settings edit invalidates an
+  // in-flight result (and the two ends can never drift apart).
+  protected computeGlmConfigHash(resolved: GlmResolvedConfig): string {
+    return `${resolved.config.map((account) => `${account.id}|${account.label}|${account.platform}|${account.apiKey}`).join(';')}|${resolved.error ?? ''}`
+  }
+
+  protected resolveGlmConfigForComparison(): string {
+    return this.computeGlmConfigHash(this.resolveGlmConfig())
   }
 }

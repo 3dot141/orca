@@ -62,6 +62,7 @@ export function StatusBarSurface({
     anyVisible,
     compact,
     containerRefCallback,
+    glmAccounts,
     floatingTerminalActionLabel,
     floatingTerminalShortcut,
     handleManageAccounts,
@@ -160,6 +161,7 @@ export function StatusBarSurface({
               >
                 <UsageRosterPanel
                   providers={rosterProviders}
+                  glmAccounts={glmAccounts}
                   display={usagePercentageDisplay}
                   statusBarUsageMode={statusBarUsageMode}
                   onStatusBarUsageModeChange={setStatusBarUsageMode}

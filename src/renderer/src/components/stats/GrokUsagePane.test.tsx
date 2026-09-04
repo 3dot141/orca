@@ -38,6 +38,7 @@ const mockStoreState = {
       status: 'ok'
     },
     glm: null,
+    glmAccounts: [],
     minimaxCookieConfigured: false,
     grokAuthConfigured: true,
     claudeTarget: { runtime: 'host', wslDistro: null },

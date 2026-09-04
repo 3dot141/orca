@@ -24,6 +24,18 @@ export abstract class RateLimitServiceFetchPolicy extends RateLimitServiceFetchT
     }
   }
 
+  protected getGlmCredentialError(message: string): ProviderRateLimits {
+    return {
+      provider: 'glm',
+      session: null,
+      weekly: null,
+      updatedAt: Date.now(),
+      error: message,
+      status: 'error',
+      usageMetadata: { failureKind: 'keychain-unavailable', source: 'web' }
+    }
+  }
+
   // Why: hitting a usage endpoint before its Retry-After expires burns the budget for nothing and keeps the 429 window alive.
   protected isRetryAfterActive(limits: ProviderRateLimits | null): boolean {
     return Boolean(

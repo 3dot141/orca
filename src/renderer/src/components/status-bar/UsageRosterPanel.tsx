@@ -5,7 +5,11 @@ import { SettingsSegmentedControl } from '@/components/settings/SettingsFormCont
 import { useResetCountdownClock } from '@/hooks/useResetCountdownClock'
 import { translate } from '@/i18n/i18n'
 import { formatRateLimitWindowChipLabel, formatWindowLabel } from '@/lib/window-label-formatter'
-import type { ProviderRateLimits, RateLimitWindow } from '../../../../shared/rate-limit-types'
+import type {
+  GlmAccountUsage,
+  ProviderRateLimits,
+  RateLimitWindow
+} from '../../../../shared/rate-limit-types'
 import {
   clampUsedPercent,
   getDisplayedUsagePercentage,
@@ -116,7 +120,8 @@ export function UsageRow({
   state,
   showSignInAction,
   now,
-  mode = 'verbose'
+  mode = 'verbose',
+  glmAccounts
 }: {
   p: ProviderRateLimits
   display: UsagePercentageDisplay
@@ -124,6 +129,8 @@ export function UsageRow({
   showSignInAction: boolean
   now: number
   mode?: StatusBarUsageMode
+  /** Per-account rows rendered under the GLM rollup when more than one key is configured. */
+  glmAccounts?: GlmAccountUsage[]
 }): React.JSX.Element {
   const sections = usedSections(p)
   const hasUsage = sections.length > 0
@@ -178,6 +185,40 @@ export function UsageRow({
           ))}
         </div>
       ) : null}
+      {(glmAccounts?.length ?? 0) > 1 ? (
+        <div className="flex min-w-0 flex-col gap-1 pl-[30px]">
+          {glmAccounts?.map((account) => (
+            <GlmAccountRow key={account.id} account={account} display={display} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+// One configured GLM key: label + its own windows, so multi-account users see
+// which subscription is actually near its limit.
+function GlmAccountRow({
+  account,
+  display
+}: {
+  account: GlmAccountUsage
+  display: UsagePercentageDisplay
+}): React.JSX.Element {
+  const sections = usedSections(account.limits)
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+      <span className="min-w-0 shrink truncate text-[11px] text-muted-foreground">
+        {account.label || account.id}
+      </span>
+      {sections.map((section) => (
+        <UsageMetric
+          key={section.label}
+          section={section}
+          label={shortLabel(account.limits, section)}
+          display={display}
+        />
+      ))}
     </div>
   )
 }
@@ -199,7 +240,8 @@ export function UsageRosterPanel({
   canSignIn,
   onManageAccounts,
   onUsageDetails,
-  renderRow
+  renderRow,
+  glmAccounts
 }: {
   providers: ProviderRateLimits[]
   display: UsagePercentageDisplay
@@ -212,6 +254,8 @@ export function UsageRosterPanel({
   canSignIn: (provider: ProviderId) => boolean
   onManageAccounts: () => void
   onUsageDetails: () => void
+  /** GLM per-account rows; only rendered under the GLM provider's row. */
+  glmAccounts?: GlmAccountUsage[]
   // Lets the host wrap a provider's row in a richer control (e.g. the
   // Claude/Codex account-switch drill-in submenu); return null to use the
   // default clickable row.
@@ -297,6 +341,7 @@ export function UsageRosterPanel({
             showSignInAction={showSignInAction}
             now={now}
             mode={statusBarUsageMode}
+            glmAccounts={p.provider === 'glm' ? glmAccounts : undefined}
           />
         )
         if (showSignInAction) {

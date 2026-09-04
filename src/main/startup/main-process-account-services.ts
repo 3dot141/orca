@@ -108,6 +108,7 @@ export function initializeMainProcessAccountServices(): void {
       models: settings.minimaxUsageModels
     }
   })
+  state.rateLimits.setGlmConfigResolver(() => store.getSettings().glmCodingPlanAccounts)
   state.rateLimits.setGeminiCliOAuthEnabledResolver(() => store.getSettings().geminiCliOAuthEnabled)
   state.rateLimits.setNetworkProxySettingsResolver(() => store.getSettings())
   state.keybindings = new KeybindingService({

@@ -1,5 +1,5 @@
 import type { ProviderRateLimits } from '../../../../shared/rate-limit-types'
-import type { GlobalSettings } from '../../../../shared/global-settings-types'
+import type { GlmCodingPlanAccount, GlobalSettings } from '../../../../shared/global-settings-types'
 
 export type UsageProviderSettings = Pick<
   GlobalSettings,
@@ -7,7 +7,7 @@ export type UsageProviderSettings = Pick<
   | 'claudeManagedAccounts'
   | 'opencodeSessionCookie'
   | 'geminiCliOAuthEnabled'
-  | 'glmCodingPlanUsage'
+  | 'glmCodingPlanAccounts'
 > & {
   // Why: Antigravity has no separate persisted usage credential in Orca. The
   // checked status-bar item is the durable user signal; StatusBar only sets
@@ -80,14 +80,14 @@ export function hasUsageProviderSettings(
     // already covered by the gemini term above.
     settings?.minimaxCookieConfigured === true ||
     settings?.grokAuthConfigured === true ||
-    hasGlmUsageConfigured(settings?.glmCodingPlanUsage)
+    hasGlmUsageConfigured(settings?.glmCodingPlanAccounts)
   )
 }
 
 function hasGlmUsageConfigured(
-  config: { platform: 'zai' | 'zhipu'; apiKey: string } | null | undefined
+  accounts: GlmCodingPlanAccount[] | null | undefined
 ): boolean {
-  return Boolean(config && config.apiKey.length > 0)
+  return Boolean(accounts && accounts.some((account) => account.apiKey.length > 0))
 }
 
 export function hasUsageProviderSettingsForProvider(
@@ -122,7 +122,7 @@ export function hasUsageProviderSettingsForProvider(
     return settings.grokAuthConfigured === true
   }
   if (providerId === 'glm') {
-    return hasGlmUsageConfigured(settings.glmCodingPlanUsage)
+    return hasGlmUsageConfigured(settings.glmCodingPlanAccounts)
   }
   return false
 }

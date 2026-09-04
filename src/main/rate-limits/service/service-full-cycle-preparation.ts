@@ -1,6 +1,7 @@
 import { fetchClaudeRateLimits } from '../claude-fetcher'
 import { fetchCodexRateLimits } from '../codex-fetcher'
 import { fetchGeminiRateLimits } from '../gemini-usage-fetcher'
+import { fetchAllGlmAccountUsage } from '../glm-fetcher'
 import { fetchGrokRateLimits } from '../grok-fetcher'
 import { readGrokAuthSession } from '../grok-auth'
 import { fetchMiniMaxRateLimits } from '../minimax-fetcher'
@@ -13,6 +14,7 @@ import type {
   NormalizedCodexAccountSelectionTarget,
   ProviderRateLimits
 } from './service-types'
+import type { GlmAccountsUsage } from '../../../shared/rate-limit-types'
 
 export type FetchAllCyclePrepared = {
   claudeTarget: NormalizedClaudeAccountSelectionTarget
@@ -29,6 +31,8 @@ export type FetchAllCyclePrepared = {
   opencodeGeneration: number
   miniMaxConfigChanged: boolean
   miniMaxGeneration: number
+  glmConfigChanged: boolean
+  glmGeneration: number
   claudeFetchGated: boolean
   results: [
     PromiseSettledResult<ProviderRateLimits>,
@@ -36,7 +40,8 @@ export type FetchAllCyclePrepared = {
     PromiseSettledResult<ProviderRateLimits>,
     PromiseSettledResult<ProviderRateLimits>,
     PromiseSettledResult<ProviderRateLimits>,
-    PromiseSettledResult<ProviderRateLimits>
+    PromiseSettledResult<ProviderRateLimits>,
+    PromiseSettledResult<GlmAccountsUsage>
   ]
   grokResultPromise: Promise<
     { status: 'fulfilled'; value: ProviderRateLimits } | { status: 'rejected'; reason: unknown }
@@ -80,6 +85,8 @@ export abstract class RateLimitServiceFullCyclePreparation extends RateLimitServ
     const miniMaxCookie = miniMaxConfigResult.config.sessionCookie
     const miniMaxGroupId = miniMaxConfigResult.config.groupId
     const miniMaxModels = miniMaxConfigResult.config.models
+    const glmConfigResult = this.resolveGlmConfig()
+    const glmAccounts = glmConfigResult.config
     const geminiCliOAuthEnabled = this.geminiCliOAuthEnabledResolver?.() ?? false
     // Why: getState() is hot (renderer pushes + mobile snapshots); keep Grok's sync auth-file probe on fetch cycles instead.
     const grokAuthReadResult = readGrokAuthSession()
@@ -102,6 +109,14 @@ export abstract class RateLimitServiceFullCyclePreparation extends RateLimitServ
     }
     const miniMaxGeneration = this.minimaxFetchGeneration
 
+    const currentGlmConfigHash = this.computeGlmConfigHash(glmConfigResult)
+    const glmConfigChanged = currentGlmConfigHash !== this.lastGlmConfigHash
+    if (glmConfigChanged) {
+      this.lastGlmConfigHash = currentGlmConfigHash
+      this.glmFetchGeneration += 1
+    }
+    const glmGeneration = this.glmFetchGeneration
+
     // Mark all providers fetching while keeping previous data visible (Codex is cleared separately on account change).
     this.updateState({
       ...previousState,
@@ -119,6 +134,10 @@ export abstract class RateLimitServiceFullCyclePreparation extends RateLimitServ
       minimax: miniMaxConfigChanged
         ? this.withFetchingStatus(null, 'minimax')
         : this.withFetchingStatus(previousState.minimax, 'minimax'),
+      glm: glmConfigChanged
+        ? this.withFetchingStatus(null, 'glm')
+        : this.withFetchingStatus(previousState.glm, 'glm'),
+      glmAccounts: glmConfigChanged ? [] : previousState.glmAccounts,
       grok: this.withFetchingStatus(previousState.grok, 'grok')
     })
 
@@ -136,8 +155,15 @@ export abstract class RateLimitServiceFullCyclePreparation extends RateLimitServ
     const claudeFetchGated =
       !options?.force && this.shouldSkipAutomatedClaudeFetch(previousState.claude)
 
-    const [claudeResult, codexResult, geminiResult, opencodeGoResult, kimiResult, miniMaxResult] =
-      await Promise.allSettled([
+    const [
+      claudeResult,
+      codexResult,
+      geminiResult,
+      opencodeGoResult,
+      kimiResult,
+      miniMaxResult,
+      glmResult
+    ] = await Promise.allSettled([
         claudeFetchGated
           ? Promise.resolve(previousState.claude as ProviderRateLimits)
           : fetchClaudeRateLimits({
@@ -168,7 +194,26 @@ export abstract class RateLimitServiceFullCyclePreparation extends RateLimitServ
               cookie: miniMaxCookie,
               groupId: miniMaxGroupId,
               models: miniMaxModels
+            }),
+        glmConfigResult.error
+          ? Promise.resolve<GlmAccountsUsage>({
+              accounts: [],
+              rollup: this.getGlmCredentialError(glmConfigResult.error)
             })
+          : glmAccounts.length > 0
+            ? fetchAllGlmAccountUsage(glmAccounts, signal)
+            : // Why: no configured account is a settled state, not an error — mirrors MiniMax's missing-cookie 'unavailable'.
+              Promise.resolve<GlmAccountsUsage>({
+                accounts: [],
+                rollup: {
+                  provider: 'glm',
+                  session: null,
+                  weekly: null,
+                  updatedAt: Date.now(),
+                  error: 'No GLM Coding Plan account configured',
+                  status: 'unavailable'
+                }
+              })
       ])
 
     if (signal.aborted) {
@@ -189,6 +234,8 @@ export abstract class RateLimitServiceFullCyclePreparation extends RateLimitServ
       opencodeGeneration,
       miniMaxConfigChanged,
       miniMaxGeneration,
+      glmConfigChanged,
+      glmGeneration,
       claudeFetchGated,
       results: [
         claudeResult,
@@ -196,7 +243,8 @@ export abstract class RateLimitServiceFullCyclePreparation extends RateLimitServ
         geminiResult,
         opencodeGoResult,
         kimiResult,
-        miniMaxResult
+        miniMaxResult,
+        glmResult
       ],
       grokResultPromise
     }
